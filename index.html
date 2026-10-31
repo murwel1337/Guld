@@ -416,6 +416,18 @@ svg.ic { width: 20px; height: 20px; flex: none; }
 .board .who { min-width: 0; display: grid; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board .who small { font-weight: 400; color: var(--ink-faint); font-size: 12px; }
 .board b { font: 700 17px/1 var(--f-num); }
+.seg.day-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.seg.day-tabs button { height: auto; min-height: 40px; padding: 6px 2px; font: 700 13px var(--f-body); }
+.seg.day-tabs button.today { box-shadow: inset 0 -3px 0 var(--gold); }
+.daily-box { padding: 12px; border-radius: var(--r); background: var(--slab-2); border: 1px solid var(--seam); border-left: 4px solid var(--gold); }
+.daily-box h3 { margin: 0; font-size: 17px; }
+.daily-box h3 small { display: block; font: 600 13px var(--f-num); letter-spacing: .05em; text-transform: uppercase; color: var(--gold); }
+.daily-box .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.daily-box .row .btn { flex: 1; }
+.daily-win { padding: 10px 12px; border-radius: var(--r); background: var(--slab-2); border: 1px solid var(--gold); }
+.daily-win .row { display: flex; gap: 8px; }
+.daily-win .text-input { flex: 1; min-width: 0; }
+.board li.empty-row { display: block; color: var(--ink-dim); font-weight: 400; }
 .board-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .vbuild { display: grid; gap: 8px; }
 
@@ -1407,6 +1419,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
       <div class="tut-levels" id="tutLevels"></div>
     </div>
     <div class="mode-pane" id="paneSolo">
+      <section class="stack daily-box" id="dailyBox"></section>
       <div class="stack" id="continueBox" hidden>
         <button class="btn primary wide" data-act="continue" id="continueBtn">Fortsätt</button>
         <p class="hint" id="continueInfo"></p>
@@ -1508,7 +1521,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     <h2 class="title" id="winTitle">Seger!</h2>
     <p class="lede" id="winText"></p>
     <div class="win-stats" id="winStats"></div>
+    <div class="stack daily-win" id="winDaily" hidden></div>
     <div class="row"><button class="btn" data-act="close-win">Visa kartan</button><button class="btn primary" data-act="ask-new-win" id="winAgain">Spela igen</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="ov-daily" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="dbTitle">
+    <div class="ov-head"><h2 class="h2" id="dbTitle">Topplista</h2><button class="icon-btn" type="button" data-act="daily-close" aria-label="Stäng"><svg><use href="#i-close"/></svg></button></div>
+    <div class="seg day-tabs" role="tablist" id="dbTabs"></div>
+    <p class="lede" id="dbInfo"></p>
+    <ol class="board" id="dbList"></ol>
+    <p class="hint" id="dbHint"></p>
   </div>
 </div>
 
@@ -1765,6 +1789,16 @@ const Engine = (function () {
     playerColors: [['#b43a2c', '#e0624f'], ['#3b6fb6', '#74a3e8'], ['#8a4bb3', '#c08ae6'], ['#2f8a6e', '#5cc7a3'],   // online, upp till 8 spelare
       ['#c27a1e', '#eda24a'], ['#b03f7a', '#e278ad'], ['#21879a', '#55c2d4'], ['#a8a03a', '#d8cf62']],
     maxOnline: 8,                 // spelare och bottar i en lobby
+    // Dagens bana: en fast karta per veckodag (index = Date.getDay(), 0 = söndag), samma för alla. Topplistan är snabbaste seger.
+    daily: [
+      { name: 'Söndagsstormen', seed: 7707, bots: ['easy', 'normal', 'normal', 'hard', 'hard'] },
+      { name: 'Lugn start',     seed: 7101, bots: ['easy'] },
+      { name: 'Grannfejden',    seed: 7202, bots: ['normal', 'normal'] },
+      { name: 'Mot den starke', seed: 7303, bots: ['hard'] },
+      { name: 'Trängsel',       seed: 7404, bots: ['normal', 'normal', 'normal'] },
+      { name: 'Fredagsfejden',  seed: 7505, bots: ['hard', 'hard'] },
+      { name: 'Kaos',           seed: 7606, bots: ['normal', 'normal', 'hard', 'hard'] },
+    ],
     avatars: 12,                  // antal avatarer (bilderna ritas i gränssnittet); bottar får en slumpad som ingen annan har
     rivalVillageNames: ['Ödegården', 'Kråkvik', 'Granbacka', 'Svartsjö', 'Björkudden', 'Ulvhäll', 'Älvnäs', 'Stenbrott'],
     // Veckospelet: en server med plats för 10 spelare som pågår i 7 dagar, även när ingen är inne.
@@ -1777,7 +1811,7 @@ const Engine = (function () {
     week: {
       players: 10, days: 7, pace: 20, stepMs: 2000, joinBonusPerDay: 0.2,
       hillDef: { step: 0.01, every: 3 },   // kullens försvar sjunker 1 procentenhet var 3:e minut × pace = varje timme
-      regionsPerSlot: 18, base: 3, core: 0,   // 18 rutor per byplats (15 före v48); de 3 innersta (basen) finns alltid, även utan spelare
+      regionsPerSlot: 23, base: 3, core: 0,   // 23 rutor per byplats (18 före v53, 15 före v48); de 3 innersta (basen) finns alltid, även utan spelare
       immunityHours: 6, immunityAfterMinutes: 60,   // den som går med efter första timmen är immun i 6 timmar
       build: { base: 0.6, perLevel: 0.6, max: 12, queue: 2 },
       mul: { train: 0.5, lab: 0.5, research: 0.3, attack: 0.5, move: 0.4 },
@@ -2313,6 +2347,9 @@ const Engine = (function () {
   function createGame(opts) {
     opts = opts || {};
     if (opts.tutorial != null && opts.tutorial !== false) return tutorialGame(opts);
+    // Dagens bana: fast frö och bottar för veckodagen.
+    const D = !opts.humans && !opts.week && opts.daily != null ? (opts.config || CONFIG).daily[((opts.daily | 0) % 7 + 7) % 7] : null;
+    if (D) opts = Object.assign({}, opts, { seed: D.seed, rival: D.bots[0], rivalCount: D.bots.length });
     const cfg = JSON.parse(JSON.stringify(opts.config || CONFIG));
     const seed = (opts.seed != null ? opts.seed : Math.floor(Math.random() * 2147483647)) | 0;
     const rival = opts.rival === undefined ? 'normal' : opts.rival;
@@ -2462,9 +2499,10 @@ const Engine = (function () {
     const names = cfg.rivalVillageNames.slice();
     for (let r = 0; r < nRivals; r++) {
       const name = names.splice(Math.floor(rand(s) * names.length), 1)[0];
-      const col = cfg.rivalColors[r % cfg.rivalColors.length];
-      addPlayer(s, 'p' + (r + 2), { name: 'Rival', villageName: name, color: col[0], hi: col[1], bot: rival }, villages[r + 1]);
+      const col = nRivals > cfg.rivalColors.length ? cfg.playerColors[(r + 1) % cfg.playerColors.length] : cfg.rivalColors[r % cfg.rivalColors.length];
+      addPlayer(s, 'p' + (r + 2), { name: 'Rival', villageName: name, color: col[0], hi: col[1], bot: D ? D.bots[r] : rival }, villages[r + 1]);
     }
+    if (D) s.daily = { day: ((opts.daily | 0) % 7 + 7) % 7 };
     return s;
   }
   // =====================================================================
@@ -5465,7 +5503,58 @@ window.GP_EN = {
 " har slagit läger på gränsen mellan ": " has set up camp on the border between ",
 ". Bara du ser det. Tryck på tältet på kartan om du vill anfalla det för guldet och exp.": ". Only you can see it. Tap the tent on the map if you want to attack it for the gold and exp.",
 " <b>Banditläger</b> kan dyka upp på gränsen mellan två av dina rutor från minut 7. Bara du ser dem och de gör ingen skada. Du anfaller dem som en neutral ruta (tryck på tältet), men trupperna kan inte stanna där, och banditerna ger guld och exp som neutrala.": " <b>Bandit camps</b> can appear on the border between two of your territories from minute 7. Only you see them and they do no harm. You attack them like a neutral territory (tap the tent), but your troops can't stay there, and the bandits give gold and exp like neutrals.",
-"Lägret": "Camp"
+"Lägret": "Camp",
+"Söndag": "Sunday",
+"Måndag": "Monday",
+"Tisdag": "Tuesday",
+"Onsdag": "Wednesday",
+"Torsdag": "Thursday",
+"Fredag": "Friday",
+"Lördag": "Saturday",
+"Sön": "Sun",
+"Mån": "Mon",
+"Tis": "Tue",
+"Ons": "Wed",
+"Tor": "Thu",
+"Fre": "Fri",
+"Lör": "Sat",
+"lätt": "easy",
+"lätta": "easy",
+"normal": "normal",
+"normala": "normal",
+"svår": "hard",
+"svåra": "hard",
+"1 bot (": "1 bot (",
+" bottar (": " bots (",
+"Dagens bana": "Today's map",
+". Samma karta för alla i dag. Din snabbaste seger (i speltid) kan sparas på topplistan.": ". The same map for everyone today. Your fastest win (in game time) can be saved to the leaderboard.",
+"Ditt bästa: ": "Your best: ",
+"Fortsätt dagens bana": "Continue today's map",
+"Spela dagens bana": "Play today's map",
+"Topplistan är inte igång än: tabellen saknas i Supabase.": "The leaderboard isn't running yet: the table is missing in Supabase.",
+"Topplistan tar inte emot tider: behörigheten saknas i Supabase.": "The leaderboard doesn't accept times: permission is missing in Supabase.",
+"Kunde inte nå topplistan. Kontrollera internet och försök igen.": "Couldn't reach the leaderboard. Check your connection and try again.",
+" · dagens bana": " · today's map",
+"Snabbaste seger i speltid. Varje namn visas en gång, med sin bästa tid.": "Fastest win in game time. Each name is shown once, with its best time.",
+"Laddar …": "Loading …",
+"Ingen har sparat en seger på den här banan än. Bli först!": "No one has saved a win on this map yet. Be the first!",
+"Skriv ett namn först.": "Enter a name first.",
+"Sparar …": "Saving …",
+"Sparad! ": "Saved! ",
+"Du ligger på plats ": "You're in place ",
+"Visa topplistan": "Show the leaderboard",
+"Din tid: ": "Your time: ",
+" (ditt bästa: ": " (your best: ",
+". Nytt personbästa!": ". New personal best!",
+"Ditt namn": "Your name",
+"Spara på topplistan": "Save to leaderboard",
+"Söndagsstormen": "Sunday Storm",
+"Lugn start": "Easy Start",
+"Grannfejden": "Neighbour Feud",
+"Mot den starke": "Against the Strong",
+"Trängsel": "Crowded",
+"Fredagsfejden": "Friday Feud",
+"Kaos": "Chaos"
 };
 window.GP_EN_BODY = {
 "Inställningar": "Settings",
@@ -7874,6 +7963,15 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
       c.lineWidth = 1.5; c.strokeStyle = move ? o.hi : '#fff1e4'; c.stroke();
       c.fillStyle = '#fff7ec'; c.font = '700 ' + Math.round(clamp(r * 1.05, 10, 18)) + 'px ' + NUMFONT;
       c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(a.owner === ME || (a.seen && a.seen.includes(ME)) ? String(a.count) : '?', cx, cy + 1);
+      // Veckospelet: tiden kvar bredvid dina egna anfall och förflyttningar.
+      if (S.week && a.owner === ME) {
+        const txt = dur(Math.max(0, a.arrive - now)), f = Math.round(clamp(r * 0.85, 10, 14));
+        c.font = '700 ' + f + 'px ' + NUMFONT;
+        const w = c.measureText(txt).width + 10, h = f + 6, x = cx + r + 4;
+        rr(c, x, cy - h / 2, w, h, h / 2); c.fillStyle = 'rgba(14,18,17,.88)'; c.fill();
+        c.lineWidth = 1.2; c.strokeStyle = move ? o.hi : '#fff1e4'; c.stroke();
+        c.fillStyle = '#fff7ec'; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(txt, x + 5, cy + 1);
+      }
     }
   }
 
@@ -9657,6 +9755,7 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
     }
     if (S.tut) { if (!S.tut.finished && !S.winner) store.set(TSAVE_KEY, makeSave()); return; }
     if (S.week) { if (!ui.catching) store.set(WSAVE_KEY, makeSave()); return; }
+    if (S.daily) { store.set(DAILY_KEY, makeSave()); return; }
     if (!S.online) store.set(SAVE_KEY, makeSave());
   }
   // ---------- Veckospelet ----------
@@ -9685,7 +9784,7 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
     return true;
   }
   // Hastigheter: timmesspelet och online 0,5–10×, veckospelet (bara för test) 1–3600×. Nya spel börjar i 1×.
-  const speedSteps = () => S && S.week ? [1, 10, 60, 600, 3600] : [0.5, 1, 2, 3, 5, 10];
+  const speedSteps = () => S && S.week ? [1, 5, 15, 30, 100] : [0.5, 1, 2, 3, 5, 10];
   // Ny bot i veckospelet (som en spelare som börjar sent: +10 % guld per hel dag sedan start).
   function addWeekBot() {
     if (!S || !S.week || S.winner) return;
@@ -9697,6 +9796,7 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
 
   function beginGame(state, spd, accMs, away) {
     S = E.migrate(state); speed = spd || 1; acc = accMs || 0;
+    if (!speedSteps().includes(speed)) speed = speedSteps().filter(x => x <= speed).pop() || 1;   // en hastighet som inte finns längre (t.ex. veckospelets gamla 600×)
     paused = false; menuOpen = false; winShown = !!S.winner; running = true;
     const last = S.log[S.log.length - 1];
     reportSeen = last ? last.id : 0;
@@ -9737,6 +9837,107 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
     beginGame(E.createGame({ villageName: name, rival: ui.chosenRival === 'none' ? null : ui.chosenRival, avatar: myAvatar() }), 1, 0);
     setTab('village');
   }
+  // =====================================================================
+  //   Dagens bana: en fast karta per veckodag med olika många bottar, och en topplista
+  //   (snabbaste seger i speltid) i Supabase-tabellen gp_daily. Med ?lokal sparas topplistan i webbläsaren.
+  // =====================================================================
+  const DAILY_KEY = 'guld-och-potatis:daily:v1';        // pågående dagens bana
+  const DBEST_KEY = 'guld-och-potatis:dailybest:v1';    // ditt bästa per veckodag { dag: ms }
+  const DLOCAL_KEY = 'guld-och-potatis:dailylocal:v1';  // topplistan i testläget (?lokal)
+  const DAILY_TABLE = 'gp_daily';
+  const DAYS = () => [TR('Söndag'), TR('Måndag'), TR('Tisdag'), TR('Onsdag'), TR('Torsdag'), TR('Fredag'), TR('Lördag')];
+  const DAY_SHORT = () => [TR('Sön'), TR('Mån'), TR('Tis'), TR('Ons'), TR('Tor'), TR('Fre'), TR('Lör')];
+  const todayD = () => new Date().getDay();
+  // "4 bottar (2 normala och 2 svåra)"
+  function dailyBots(d) {
+    const D = E.CONFIG.daily[d], n = {};
+    D.bots.forEach(b => { n[b] = (n[b] || 0) + 1; });
+    const W = { easy: [TR('lätt'), TR('lätta')], normal: [TR('normal'), TR('normala')], hard: [TR('svår'), TR('svåra')] };
+    if (D.bots.length === 1) return TR('1 bot (') + W[D.bots[0]][0] + ')';
+    return D.bots.length + TR(' bottar (') + listNames(['easy', 'normal', 'hard'].filter(k => n[k]).map(k => n[k] + ' ' + W[k][n[k] === 1 ? 0 : 1])) + ')';
+  }
+  function renderDailyBox() {
+    const d = todayD(), D = E.CONFIG.daily[d], best = (store.get(DBEST_KEY) || {})[d], sv = store.get(DAILY_KEY);
+    const cont = sv && E.isValidSave(sv.state) && sv.state.daily && !sv.state.winner;
+    $('dailyBox').innerHTML = '<h3><small>' + TR('Dagens bana') + ' · ' + DAYS()[d] + '</small>' + esc(TR(D.name)) + '</h3>' +
+      '<p class="hint">' + dailyBots(d) + TR('. Samma karta för alla i dag. Din snabbaste seger (i speltid) kan sparas på topplistan.') + (best ? ' ' + TR('Ditt bästa: ') + clock(best) + '.' : '') + '</p>' +
+      (cont ? '<button class="btn primary wide" type="button" data-act="daily-continue">' + TR('Fortsätt dagens bana') + ' (' + DAYS()[sv.state.daily.day].toLowerCase() + ' · ' + clock(sv.state.time) + ')</button>' : '') +
+      '<div class="row"><button class="btn' + (cont ? '' : ' primary') + '" type="button" data-act="daily-play">' + (cont ? TR('Börja om') : TR('Spela dagens bana')) + '</button>' +
+      '<button class="btn" type="button" data-act="daily-board">' + TR('Topplista') + '</button></div>';
+  }
+  function dailyStart() {
+    const name = ($('vnameInput').value || '').trim().slice(0, 24) || TR('Nybygget');
+    store.del(DAILY_KEY);
+    beginGame(E.createGame({ daily: todayD(), villageName: name, avatar: myAvatar() }), 1, 0);
+    setTab('village');
+  }
+  // Supabase: en egen klient för topplistan (ingen inloggning).
+  async function dailySb() {
+    if (ui.dsb) return ui.dsb;
+    if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
+    if (!window.supabase || !window.supabase.createClient) throw new Error(TR('Kunde inte ladda anslutningen.'));
+    return (ui.dsb = window.supabase.createClient(ONLINE_CFG.supabaseUrl, ONLINE_CFG.supabaseKey, { auth: { persistSession: false, autoRefreshToken: false } }));
+  }
+  async function boardRows(d) {
+    if (useLocal()) return (store.get(DLOCAL_KEY) || []).filter(r => r.day === d);
+    const sb = await dailySb();
+    const { data, error } = await sb.from(DAILY_TABLE).select('name,ms,created_at').eq('day', d).order('ms', { ascending: true }).limit(300);
+    if (error) throw error;
+    return data || [];
+  }
+  // Varje namn en gång, med sin bästa tid.
+  async function boardTop(d) {
+    const rows = (await boardRows(d)).slice().sort((a, b) => a.ms - b.ms), seen = new Set(), out = [];
+    for (const r of rows) { const k = String(r.name).toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(r); } }
+    return out;
+  }
+  async function boardAdd(d, name, ms) {
+    if (useLocal()) { const all = store.get(DLOCAL_KEY) || []; all.push({ day: d, name, ms: Math.round(ms), created_at: new Date().toISOString() }); store.set(DLOCAL_KEY, all); return; }
+    const sb = await dailySb();
+    const { error } = await sb.from(DAILY_TABLE).insert({ day: d, name, ms: Math.round(ms), ver: 'v53' });
+    if (error) throw error;
+  }
+  function boardErr(e) {
+    const m = String((e && (e.message || e.code)) || '') + ' ' + String((e && e.code) || '');
+    if (/gp_daily|does not exist|PGRST205|42P01|schema cache/i.test(m)) return TR('Topplistan är inte igång än: tabellen saknas i Supabase.');
+    if (/row-level|42501|permission/i.test(m)) return TR('Topplistan tar inte emot tider: behörigheten saknas i Supabase.');
+    return TR('Kunde inte nå topplistan. Kontrollera internet och försök igen.');
+  }
+  const dateTxt = iso => { try { return new Date(iso).toLocaleDateString(LANG === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short' }); } catch (e) { return ''; } };
+  function openBoard(d) { ui.dbDay = d; $('ov-daily').hidden = false; renderDailyBoard(); }
+  async function renderDailyBoard() {
+    const d = ui.dbDay, D = E.CONFIG.daily[d], td = todayD();
+    setText($('dbTitle'), TR('Topplista'));
+    $('dbTabs').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(k => '<button type="button" role="tab" data-act="daily-day" data-day="' + k + '" aria-pressed="' + (k === d) + '"' + (k === td ? ' class="today"' : '') + '>' + DAY_SHORT()[k] + '</button>').join('');
+    setText($('dbInfo'), DAYS()[d] + ': ' + TR(D.name) + ' · ' + dailyBots(d) + (d === td ? TR(' · dagens bana') : ''));
+    setText($('dbHint'), TR('Snabbaste seger i speltid. Varje namn visas en gång, med sin bästa tid.'));
+    $('dbList').innerHTML = '<li class="empty-row">' + TR('Laddar …') + '</li>';
+    const req = ui.dbReq = (ui.dbReq || 0) + 1;
+    try {
+      const rows = await boardTop(d);
+      if (req !== ui.dbReq) return;
+      const mine = String((store.get(NAME_KEY) || {}).name || '').toLowerCase(), medal = ['#e6b443', '#c3cbd0', '#b97a45'];
+      $('dbList').innerHTML = rows.length ? rows.slice(0, 20).map((r, i) => '<li class="' + (mine && String(r.name).toLowerCase() === mine ? 'me' : '') + '"><span class="rk">' + (i + 1) + '</span>' +
+        '<span class="dot" style="background:' + (medal[i] || 'transparent') + '"></span><span class="who">' + esc(r.name) + '<small>' + esc(dateTxt(r.created_at)) + '</small></span><b>' + clock(r.ms) + '</b></li>').join('')
+        : '<li class="empty-row">' + TR('Ingen har sparat en seger på den här banan än. Bli först!') + '</li>';
+    } catch (e) { if (req === ui.dbReq) $('dbList').innerHTML = '<li class="empty-row">' + esc(boardErr(e)) + '</li>'; }
+  }
+  async function submitDaily() {
+    if (!S || !S.daily || ui.dailySent || !$('dailyName')) return;
+    const name = clean($('dailyName').value, 16);
+    if (!name) { setText($('dailyMsg'), TR('Skriv ett namn först.')); $('dailyName').focus(); return; }
+    const nk = store.get(NAME_KEY) || {};
+    store.set(NAME_KEY, Object.assign({}, nk, { name, village: nk.village || me().villageName }));
+    const d = S.daily.day, ms = S.endedAt || S.time;
+    $('dailySubmit').disabled = true; setText($('dailyMsg'), TR('Sparar …'));
+    try {
+      await boardAdd(d, name, ms);
+      ui.dailySent = true;
+      let rank = 0, n = 0;
+      try { const top = await boardTop(d); n = top.length; rank = top.findIndex(r => String(r.name).toLowerCase() === name.toLowerCase()) + 1; } catch (e) { /* bara placeringen saknas */ }
+      $('dailyMsg').innerHTML = esc(TR('Sparad! ') + (rank ? TR('Du ligger på plats ') + rank + TR(' av ') + n + '. ' : '')) + '<button class="linkish" type="button" data-act="daily-board" data-day="' + d + '">' + TR('Visa topplistan') + '</button>';
+    } catch (e) { $('dailySubmit').disabled = false; setText($('dailyMsg'), boardErr(e)); }
+  }
   // Startskärmens flikar: Spela ensam (timmesspelet) och Spela online (lobby och veckoservern).
   function setStartMode(m) {
     ui.startMode = m === 'online' || m === 'solo' ? m : 'tut';
@@ -9776,6 +9977,7 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
     }
     if (best && best.ms) info += (info ? ' · ' : '') + TR('Bästa tid: ') + durWords(best.ms);
     renderWeekBox();
+    renderDailyBox();
     setText($('continueInfo'), info);
     $('continueBox').hidden = !info;
     $('continueBtn').hidden = !ok;
@@ -9824,14 +10026,28 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
         : teamName(wt) + ' (' + names(wt) + TR(') nådde ') + S.cfg.vpToWin + TR(' vinstpoäng efter ') + durWords(ms) + TR(' speltid. Ert lag hade ') + fmt(E.teamVp(S, ME)) + '.');
     } else if (won) {
       const best = store.get(BEST_KEY);
-      const record = !S.online && (!best || !best.ms || ms < best.ms);
+      const record = !S.online && !S.daily && (!best || !best.ms || ms < best.ms);
       if (record) store.set(BEST_KEY, { ms, at: Date.now() });
       const rvs = rivals();
-      setText($('winText'), (S.online ? TR('Du') : p.villageName) + TR(' nådde ') + S.cfg.vpToWin + TR(' vinstpoäng efter ') + durWords(ms) + TR(' speltid') + (rvs.length ? TR(', före ') + listNames(rvs.map(r => pname(r) + ' (' + fmt(E.vp(r)) + ')')) + '.' : '.') + (S.online ? '' : record ? TR(' Det är ditt bästa resultat hittills.') : TR(' Bästa tid: ') + durWords(best.ms) + '.'));
+      setText($('winText'), (S.online ? TR('Du') : p.villageName) + TR(' nådde ') + S.cfg.vpToWin + TR(' vinstpoäng efter ') + durWords(ms) + TR(' speltid') + (rvs.length ? TR(', före ') + listNames(rvs.map(r => pname(r) + ' (' + fmt(E.vp(r)) + ')')) + '.' : '.') + (S.online || S.daily ? '' : record ? TR(' Det är ditt bästa resultat hittills.') : TR(' Bästa tid: ') + durWords(best.ms) + '.'));
     } else {
       const w = S.players[S.winner];
       const third = rivals().filter(r => r.id !== S.winner);
       setText($('winText'), pname(w) + TR(' nådde ') + S.cfg.vpToWin + TR(' vinstpoäng efter ') + durWords(ms) + TR(' speltid. Du hade ') + fmt(E.vp(p)) + (third.length ? TR(' och ') + listNames(third.map(r => pname(r) + ' ' + fmt(E.vp(r)))) : '') + '.');
+    }
+    // Dagens bana: din tid, ditt bästa och spara på topplistan.
+    const wd = $('winDaily');
+    wd.hidden = !(S.daily && won);
+    if (S.daily && won) {
+      const d = S.daily.day, bests = store.get(DBEST_KEY) || {}, prev = bests[d];
+      if (!prev || ms < prev) { bests[d] = ms; store.set(DBEST_KEY, bests); }
+      const nm = (store.get(NAME_KEY) || {}).name || '';
+      ui.dailySent = false;
+      wd.innerHTML = '<p><b>' + TR('Dagens bana') + ' · ' + DAYS()[d] + ': ' + esc(TR(E.CONFIG.daily[d].name)) + '.</b> ' + TR('Din tid: ') + clock(ms) +
+          (prev && prev <= ms ? TR(' (ditt bästa: ') + clock(prev) + ').' : prev ? TR('. Nytt personbästa!') : '.') + '</p>' +
+        '<div class="row"><input class="text-input" id="dailyName" maxlength="16" autocomplete="off" placeholder="' + TR('Ditt namn') + '" value="' + esc(nm) + '">' +
+        '<button class="btn primary" type="button" data-act="daily-submit" id="dailySubmit">' + TR('Spara på topplistan') + '</button></div>' +
+        '<p class="hint" id="dailyMsg"></p>';
     }
     const st = p.stats;
     $('winStats').innerHTML = [
@@ -9920,6 +10136,12 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
     const p = S && me();
     switch (act) {
       case 'new': newGame(); break;
+      case 'daily-play': dailyStart(); break;
+      case 'daily-continue': { const sv = store.get(DAILY_KEY); if (sv && E.isValidSave(sv.state)) { beginGame(sv.state, sv.speed, sv.acc); setTab('village'); } break; }
+      case 'daily-board': openBoard(b.dataset.day != null ? +b.dataset.day : todayD()); break;
+      case 'daily-day': ui.dbDay = +b.dataset.day; renderDailyBoard(); break;
+      case 'daily-close': $('ov-daily').hidden = true; break;
+      case 'daily-submit': submitDaily(); break;
       case 'week-new': newWeek(); break;
       case 'week-continue': {
         const ws = store.get(WSAVE_KEY);
@@ -9993,7 +10215,7 @@ window.GP_EN_PAT = [["^Kräver forskningscenter nivå (\\d+)\\.$", "Requires res
           const over = NET.role === 'host' && S && S.winner;
           leaveOnline();
           if (over) store.del(OSAVE_KEY);
-        } else if (act === 'really-new') store.del(S && S.tut ? TSAVE_KEY : SAVE_KEY);
+        } else if (act === 'really-new') store.del(S && S.tut ? TSAVE_KEY : S && S.daily ? DAILY_KEY : SAVE_KEY);
         showStart();
         break;
       case 'online': openOnline(); break;
